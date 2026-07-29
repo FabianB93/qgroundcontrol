@@ -1,0 +1,77 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "QGC: Configure Debug",
+            "type": "shell",
+            "command": "/Users/Fabian/Qt/6.11.1/macos/bin/qt-cmake",
+            "args": [
+                "-S",
+                "${workspaceFolder}",
+                "-B",
+                "${workspaceFolder}/build",
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "Konfiguriert QGroundControl als Debug-Build"
+        },
+        {
+            "label": "QGC: Build Debug",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--parallel",
+                "8"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "Kompiliert den vorhandenen QGroundControl-Debug-Build"
+        },
+        {
+            "label": "QGC: Clean",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--target",
+                "clean"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "detail": "Bereinigt die kompilierten Dateien"
+        },
+        {
+            "label": "QGC: Run without Debugger",
+            "type": "shell",
+            "command": "${workspaceFolder}/build/Debug/QGroundControl.app/Contents/MacOS/QGroundControl",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "QGC: Build Debug",
+            "problemMatcher": [],
+            "detail": "Baut und startet QGroundControl ohne Debugger"
+        }
+    ]
+}

@@ -14,7 +14,7 @@
 .codex/
 
 # VS Code - track .default files, ignore personal overrides
-.vscode/*
+#.vscode/*
 !.vscode/extensions.json
 !.vscode/*.default.json
 

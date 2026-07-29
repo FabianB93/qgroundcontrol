@@ -1,0 +1,19 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "QGroundControl: Debug",
+            "type": "lldb",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/Debug/QGroundControl.app/Contents/MacOS/QGroundControl",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "QGC: Build Debug",
+            "stopOnEntry": false,
+            "terminal": "integrated",
+            "sourceLanguages": [
+                "cpp"
+            ]
+        }
+    ]
+}
