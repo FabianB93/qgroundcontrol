@@ -332,7 +332,7 @@ GstElement* buildTcpSource(const QUrl& sourceUrl)
     return source;
 }
 
-GstElement* buildUdpSource(const QUrl& sourceUrl, bool isUdpH264, bool isUdpH265)
+GstElement* buildUdpSource(const QUrl& sourceUrl, bool isUdpH264, bool isUdpH265, bool isUdpJPEG)
 {
     const int port = sourceUrl.port();
     if (!validPort(port)) {
@@ -346,7 +346,7 @@ GstElement* buildUdpSource(const QUrl& sourceUrl, bool isUdpH264, bool isUdpH265
         return nullptr;
     }
 
-    // Normalize udp265:///mpegts:// to udp:// for udpsrc, preserving query params.
+    // Normalize udp265:// / udpjpeg:// / mpegts:// to udp:// for udpsrc, preserving query params.
     QUrl udpUrl(sourceUrl);
     udpUrl.setScheme(QStringLiteral("udp"));
     udpUrl.setUserInfo(QString());
@@ -383,9 +383,13 @@ GstElement* buildUdpSource(const QUrl& sourceUrl, bool isUdpH264, bool isUdpH265
     } else if (isUdpH265) {
         caps = gst_caps_from_string(
             "application/x-rtp, media=(string)video, clock-rate=(int)90000, encoding-name=(string)H265");
+    } else if (isUdpJPEG) {
+        caps = gst_caps_from_string(
+            "application/x-rtp, media=(string)video, clock-rate=(int)90000, "
+            "encoding-name=(string)JPEG, payload=(int)26");
     }
 
-    if ((isUdpH264 || isUdpH265) && !caps) {
+    if ((isUdpH264 || isUdpH265 || isUdpJPEG) && !caps) {
         qCCritical(GstSourceFactoryLog) << "gst_caps_from_string() failed";
         gst_object_unref(source);
         return nullptr;
@@ -501,10 +505,11 @@ GstElement* create(const QString& uri, const Config& config)
     const bool isRtsp = scheme.startsWith(QLatin1String("rtsp"));
     const bool isUdpH264 = (scheme == QLatin1String("udp"));
     const bool isUdpH265 = (scheme == QLatin1String("udp265"));
+    const bool isUdpJPEG = (scheme == QLatin1String("udpjpeg"));
     const bool isUdpMPEGTS = (scheme == QLatin1String("mpegts"));
     const bool isTcpMPEGTS = (scheme == QLatin1String("tcp"));
 
-    if (!isRtsp && !isUdpH264 && !isUdpH265 && !isUdpMPEGTS && !isTcpMPEGTS) {
+    if (!isRtsp && !isUdpH264 && !isUdpH265 && !isUdpJPEG && !isUdpMPEGTS && !isTcpMPEGTS) {
         qCWarning(GstSourceFactoryLog) << "Unsupported URI scheme:" << scheme << "in" << sourceUrl.toDisplayString(QUrl::RemoveUserInfo);
         return nullptr;
     }
@@ -523,8 +528,8 @@ GstElement* create(const QString& uri, const Config& config)
             source = buildRtspSource(uri, sourceUrl, config, latencyMs);
         } else if (isTcpMPEGTS) {
             source = buildTcpSource(sourceUrl);
-        } else {  // isUdpH264 || isUdpH265 || isUdpMPEGTS
-            source = buildUdpSource(sourceUrl, isUdpH264, isUdpH265);
+        } else {  // isUdpH264 || isUdpH265 || isUdpJPEG || isUdpMPEGTS
+            source = buildUdpSource(sourceUrl, isUdpH264, isUdpH265, isUdpJPEG);
         }
         if (!source) {
             break;
@@ -536,10 +541,10 @@ GstElement* create(const QString& uri, const Config& config)
             break;
         }
 
-        parser = gst_element_factory_make(isUdpH265 ? "h265parse" : "parsebin", "parser");
+        const char* parserFactory = isUdpH265 ? "h265parse" : (isUdpJPEG ? "jpegparse" : "parsebin");
+        parser = gst_element_factory_make(parserFactory, "parser");
         if (!parser) {
-            qCCritical(GstSourceFactoryLog) << "gst_element_factory_make("
-                                            << (isUdpH265 ? "'h265parse'" : "'parsebin'") << ") failed";
+            qCCritical(GstSourceFactoryLog) << "gst_element_factory_make('" << parserFactory << "') failed";
             break;
         }
 
@@ -555,10 +560,20 @@ GstElement* create(const QString& uri, const Config& config)
             g_object_set(parser, "config-interval", -1, nullptr);
         }
 
+        if (isUdpJPEG) {
+            // RFC 2435 RTP/JPEG has no SDP/RTSP control plane in the UDP mode used here.
+            // Depayload explicitly so the downstream parsebin/decoder receives image/jpeg.
+            rtpDepay = gst_element_factory_make("rtpjpegdepay", nullptr);
+            if (!rtpDepay) {
+                qCCritical(GstSourceFactoryLog) << "gst_element_factory_make('rtpjpegdepay') failed";
+                break;
+            }
+        }
+
         // Older Linux/system GStreamer misnegotiates parser->decoder caps; force avc/hvc1 there only.
         // Bundled 1.28+ SDKs do not need it, and the forced caps break byte-stream HW decoders.
 #if defined(QGC_GST_ENABLE_LEGACY_PARSEBIN_CAPS_FILTER)
-        if (!isUdpH265) {
+        if (!isUdpH265 && !isUdpJPEG) {
             (void) g_signal_connect(parser, "autoplug-query", G_CALLBACK(filterParserCaps), nullptr);
         }
 #endif
@@ -573,7 +588,7 @@ GstElement* create(const QString& uri, const Config& config)
         source = nullptr;
 
         if (rtpDepay && !gst_bin_add(GST_BIN(bin), rtpDepay)) {
-            qCCritical(GstSourceFactoryLog) << "gst_bin_add(rtph265depay) failed";
+            qCCritical(GstSourceFactoryLog) << "gst_bin_add(RTP depayloader) failed";
             break;
         }
         GstElement* depay = rtpDepay;
@@ -609,7 +624,7 @@ GstElement* create(const QString& uri, const Config& config)
             upstream = demux;
         }
 
-        if (isUdpH265) {
+        if (isUdpH265 || isUdpJPEG) {
             if (!linkUdpRtpToDepayAndParser(bin, upstream, depay, binParser, config, latencyMs)) {
                 break;
             }
